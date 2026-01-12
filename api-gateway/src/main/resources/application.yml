@@ -1,0 +1,72 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+
+  cloud:
+    gateway:
+      server:
+        webflux:
+          default-filters:
+            - RemoveRequestHeader=Cookie
+            - PreserveHostHeader
+            - AddRequestHeader=X-Forwarded-Proto, http
+          routes:
+
+            # ========== BLOCK INTERNAL HOTEL ENDPOINTS (NOT PUBLISHED VIA GATEWAY) ==========
+            - id: block-internal-hotel
+              uri: no://op
+              predicates:
+                - Path=/api/hotels/api/rooms/*/confirm-availability, /api/hotels/api/rooms/*/release, /api/hotels/internal/**
+              filters:
+                - SetStatus=404
+
+            # ========== BOOKING SERVICE ==========
+            # external: /api/bookings/**  -> booking: /**
+            - id: booking-service
+              uri: lb://BOOKING-SERVICE
+              predicates:
+                - Path=/api/bookings/**
+              filters:
+                - StripPrefix=2
+
+            # ========== HOTEL SERVICE ==========
+            # external: /api/hotels/** -> hotel: /api/**
+            # пример:
+            #   /api/hotels/api/hotels             -> /api/hotels
+            #   /api/hotels/api/rooms              -> /api/rooms
+            #   /api/hotels/api/rooms/recommend    -> /api/rooms/recommend
+            - id: hotel-service
+              uri: lb://HOTEL-SERVICE
+              predicates:
+                - Path=/api/hotels/**
+              filters:
+                - StripPrefix=2
+
+          globalcors:
+            add-to-simple-url-handler-mapping: true
+            cors-configurations:
+              '[/**]':
+                allowedOrigins: "*"
+                allowedMethods: [ GET, POST, DELETE, PATCH, PUT, OPTIONS ]
+                allowedHeaders: "*"
+                exposedHeaders: [ Authorization, X-Request-Id, X-Booking-Id ]
+
+eureka:
+  client:
+    serviceUrl:
+      defaultZone: http://localhost:8761/eureka/
+  instance:
+    prefer-ip-address: true
+    hostname: localhost
+
+management:
+  endpoint:
+    gateway:
+      access: read-only
+  endpoints:
+    web:
+      exposure:
+        include: health,info,gateway
